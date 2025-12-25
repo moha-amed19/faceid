@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <title>Face Recognition</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <style>
+    body {
+      font-family: "Cairo", Arial, sans-serif;
+      text-align: center;
+      background: linear-gradient(to right, #6a11cb, #2575fc);
+      color: #fff;
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+
+    h1 { font-size: 2.5rem; margin-bottom: 30px; text-shadow: 1px 1px 5px rgba(0,0,0,0.3); }
+
+    /* Fade In عند تحميل الصفحة */
+    @keyframes fadeIn {
+      0% { opacity: 0; transform: translateY(-20px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    .fade-in { opacity: 0; animation: fadeIn 1s forwards; }
+    .delay-0 { animation-delay: 0s; }
+    .delay-1 { animation-delay: 0.5s; }
+    .delay-2 { animation-delay: 1s; }
+
+    /* Flash عند الكشف */
+    @keyframes flash {
+      0%, 100% { background-color: rgba(255,255,255,0.2); }
+      50% { background-color: rgba(255,255,255,0.8); }
+    }
+    .flash { animation: flash 0.5s ease-in-out 2; }
+
+    video { width: 505px; height: 378px; border: 3px solid #fff; border-radius: 15px; box-shadow: 0 8px 20px rgba(0,0,0,0.3); background: #000; }
+    #face-count { margin-top: 20px; font-size: 1.2rem; background: rgba(255,255,255,0.2); padding: 10px 20px; border-radius: 10px; display: inline-block; }
+    button { margin-top: 25px; background-color: #ff6b6b; color: #fff; padding: 12px 30px; border: none; border-radius: 12px; cursor: pointer; font-size: 1.1rem; transition: 0.3s; }
+    button:hover { background-color: #ff8787; }
+
+    @media (max-width: 550px) { video { width: 90%; height: auto; } h1 { font-size: 2rem; } }
+  </style>
+</head>
+<body>
+  <h1 class="fade-in delay-0">Face Recognition</h1>
+  <video id="video" class="fade-in delay-1" autoplay muted></video>
+  <div id="face-count" class="fade-in delay-1">تم اكتشاف 0 وجه</div>
+  <button id="start-button" class="fade-in delay-2">ابدأ المطابقة</button>
+
+  <script>
+    const video = document.getElementById("video");
+    const faceCount = document.getElementById("face-count");
+    const startButton = document.getElementById("start-button");
+    let detectionInterval;
+
+    async function startCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+    }
+
+    async function loadModels() {
+      await faceapi.nets.tinyFaceDetector.loadFromUri("./models");
+      console.log("Models Loaded");
+    }
+
+    async function logFace(box) {
+      const timestamp = new Date().toLocaleString();
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 150;
+      canvas.height = 150;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, box.x, box.y, box.width, box.height, 0, 0, canvas.width, canvas.height);
+
+      const imageBase64 = canvas.toDataURL('image/jpeg', 0.7);
+
+      await fetch('/log-face', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64, timestamp })
+      });
+    }
+
+    async function detectFaceOnce() {
+      const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions());
+
+      // فلترة الاكتشافات حسب وضوح الوجه
+      const threshold = 0.6;
+      const goodDetections = detections.filter(d => d.score > threshold);
+
+      faceCount.textContent = `تم اكتشاف ${goodDetections.length} وجه واضح`;
+
+      if (goodDetections.length > 0) {
+        await logFace(goodDetections[0].box);
+        faceCount.classList.add('flash');
+        setTimeout(() => faceCount.classList.remove('flash'), 1000);
+
+        alert("تم اكتشاف الوجه الواضح وحفظ الصورة!");
+        clearInterval(detectionInterval);
+        detectionInterval = null;
+        startButton.disabled = false;
+        startButton.textContent = "ابدأ المطابقة مرة أخرى";
+      } else {
+        console.log("الوجه غير واضح، لم يتم حفظ الصورة");
+      }
+    }
+
+    async function init() {
+      await startCamera();
+      await loadModels();
+    }
+
+    startButton.addEventListener("click", () => {
+      if (!detectionInterval) {
+        detectionInterval = setInterval(detectFaceOnce, 500);
+        startButton.disabled = true;
+        startButton.textContent = "جارٍ الكشف...";
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
